@@ -248,3 +248,15 @@ Not yet below the camp,まだ潜っていない
 "{coins} coins, {done} requests done, {relics} relics settled",硬貨 {coins}、依頼 {done} 件、遺物 {relics} つ
 "1-3, click or Space: play.  X: delete the slot.  L: language",1-3、クリック、Space で遊ぶ。X でスロットを消す。L で言語
 Delete slot {n}? It cannot be undone.  Y: delete  N: keep,スロット {n} を消す？ 元に戻せない。Y で消す、N でやめる
+Floor {n}: the rope down the cliff,{n} 階: 断崖の縄
+The cracked floor gives way under {name}!,ひび割れた床が{name}の重みで崩れた！
+Stone grinds on stone: a bridge rises across the chasm.,石と石がきしみ、谷に橋がせり上がった。
+The thief drops {name}.,盗人が{name}を落とした。
+The bandit chief falls. His brass key clatters to the floor.,盗賊の頭が倒れた。真鍮の鍵が床に転がる。
+A thief snatches {name} off Arn's back and runs!,盗人がアルンの背から{name}をひったくって逃げた！
+The thief has hidden {name} in its den.,盗人が{name}をねぐらに隠した。
+The floor gives way under the bandit chief! He falls into the dark below.,床が盗賊の頭の重みで抜けた！ 頭は下の闇へ落ちていった。
+His brass key is left on the edge.,真鍮の鍵が縁に残っている。
+The bandit chief lowers his head to charge!,盗賊の頭が頭を低くして、突進の構えをとった！
+The thieves' purses hold {pay} coins.,盗人の財布に硬貨 {pay} 枚が入っていた。
+The rope up the cliff on floor {n} is fixed: the camp can send you down it.,{n} 階の断崖の縄を結わえた。野営地からそこへ下りられる。

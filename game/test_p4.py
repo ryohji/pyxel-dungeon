@@ -146,6 +146,21 @@ tick(tab=True)
 second = world.target.obj
 tick(tab=True)
 check({first, second} == {left, right} and world.target.obj is first, "Tab cycles through the targets")
+mid = Item("rock", x, z + 20)
+fl.add_item(mid)
+order = []
+for _ in range(3):
+    tick(tab=1)
+    order.append(world.target.obj)
+check(set(order) == {left, mid, right}, "Tab goes through all three")
+tick(tab=-1)
+check(world.target.obj is order[1], "Shift+Tab goes back to the one before")
+tick(tab=-1)
+check(world.target.obj is order[0], "and again")
+fl.remove_item(mid)
+tick(tab=1)
+while world.target.obj is not first:
+    tick(tab=1)
 tick(attack_key=True)
 check(world.hand is not None and world.hand.kind == first.kind, f"Space took {first.kind}")
 world.update(10, 10, False, mouse_moved=True)

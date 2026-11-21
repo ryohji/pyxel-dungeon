@@ -88,6 +88,19 @@ def deliver(world, rid):
     return lines
 
 
+def cash_purses(world):
+    """Back at the camp: thieves' purses are counted out into coins. Returns lines for the report."""
+    n = 0
+    while (found := locate(world, "purse")) is not None:
+        found[1]()
+        n += 1
+    if not n:
+        return []
+    pay = n * TUNE["purse_coins"]
+    world.coins += pay
+    return [("good", tr("The thieves' purses hold {pay} coins.", pay=pay))]
+
+
 def keep_found(world):
     """Back at the camp: things asked for by a request not yet taken are kept at the camp,
     to be handed over when it is taken. Returns lines for the report."""
@@ -275,6 +288,7 @@ class CampScreen:
             out.append(Row(tr("GO DOWN"), "", None, heading=True))
             ways = [("floor1", tr("Floor 1: the cellar stairs"))]
             ways += [(name, tr("Floor {n}: the gravekeeper's gate", n=name[5:]) if world.get_floor(name).d.gate
+                      else tr("Floor {n}: the rope down the cliff", n=name[5:]) if world.get_floor(name).d.rope
                       else tr("Floor {n}: the old shaft", n=name[5:])) for name in sorted(world.shortcuts)]
             for name, label in ways:
                 out.append(Row(label, "", lambda w, name=name: self.go_down(w, name),
@@ -341,7 +355,7 @@ class CampScreen:
             world.mode = "mouse"
         if tab:
             if world.mode == "keys" and self.sel in pick:
-                self.sel = pick[(pick.index(self.sel) + 1) % len(pick)]
+                self.sel = pick[(pick.index(self.sel) + tab) % len(pick)]
             elif self.sel not in pick:
                 self.sel = next((i for i in pick if rows[i].first), pick[0])
             world.mode = "keys"

@@ -83,7 +83,7 @@ def cast(world, caster, runes):
     p = world.player
     if shape == "wall":
         cell = front_cell(world)
-        if cell is None or fl.solid(*cell) or fl.d.char(*cell) in "OXU":
+        if cell is None or fl.solid(*cell) or fl.d.char(*cell) in "OXU~%":
             msgs.add(tr("There is no room for it there."))
             world.sfx.play("fizzle")
             return "wait"

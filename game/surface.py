@@ -68,7 +68,7 @@ class SurfaceScreen:
             world.mode = "mouse"
         if tab:
             world.mode = "keys"
-            self.sel = (self.sel + 1) % len(rows)
+            self.sel = (self.sel + tab) % len(rows)
         if pyxel.btnp(pyxel.KEY_DOWN):
             world.mode = "keys"
             self.sel = (self.sel + 1) % len(rows)

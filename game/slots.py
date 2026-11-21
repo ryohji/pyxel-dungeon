@@ -8,6 +8,7 @@ import pyxel
 
 import lang
 import save
+from keys import tab_step
 from lang import tr
 from palette import BLACK, FIRE_I, STONE_I, WHITE
 from surface import draw_camp
@@ -66,7 +67,8 @@ class SlotScreen:
             elif pyxel.btnp(pyxel.KEY_N) or pyxel.btnp(pyxel.KEY_ESCAPE) or clicked:
                 self.answer(False)
             return None
-        if pyxel.btnp(pyxel.KEY_DOWN) or pyxel.btnp(pyxel.KEY_S) or pyxel.btnp(pyxel.KEY_TAB):
+        self.sel = (self.sel + tab_step()) % save.SLOTS
+        if pyxel.btnp(pyxel.KEY_DOWN) or pyxel.btnp(pyxel.KEY_S):
             self.sel = (self.sel + 1) % save.SLOTS
         if pyxel.btnp(pyxel.KEY_UP) or pyxel.btnp(pyxel.KEY_W):
             self.sel = (self.sel - 1) % save.SLOTS

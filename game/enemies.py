@@ -630,9 +630,255 @@ class LordNode(SkeletonNode):
             self.box(torso * _t(x, 44, 0), Vec3(2.5, 7, 2.5), FIRE_I[2])
 
 
+# ---------------------------------------------------------------- thieves
+class Thief(Skeleton):
+    """A cave thief: no fighter. It keeps clear of the party, but goes for a load on Arn's back,
+    snatches it and runs to its den (@den). Struck down, it drops what it carried."""
+
+    KIND = "thief"
+    REST = 600  # frames it lies low at the den after a snatch
+    WARY = 320  # with nothing worth taking, it keeps this far off
+
+    def __init__(self, x, z, yaw=0.0):
+        super().__init__(x, z, yaw)
+        self.node = ThiefNode(self)
+        self.load = None  # what it snatched
+        self.den = None  # the cell it runs to (set by the floor)
+        self.rest = 0
+
+    def update(self, floor, world):
+        if self.state in ("dying", "dead") or self.stun > 0:
+            super().update(floor, world)
+            return
+        self.t += 1
+        self.flash = max(0, self.flash - 1)
+        self.cooldown = max(0, self.cooldown - 1)
+        self.slow = max(0, self.slow - 1)
+        self.rest = max(0, self.rest - 1)
+        kx, kz = self.knock
+        if abs(kx) + abs(kz) > 0.1:
+            self.x, self.z = move_circle(self.x, self.z, kx, kz, self.RADIUS, floor.enemy_solid)
+            self.knock = (kx * 0.7, kz * 0.7)
+        p = world.player
+        dist = math.hypot(p.x - self.x, p.z - self.z)
+        sees = world.party.alive and dist < self.SIGHT and line_of_sight(floor.solid, self.x, self.z, p.x, p.z)
+        moving = False
+        speed = self.CHASE * (0.45 if self.slow else 1.0)
+        if self.load is not None:  # off to the den with it
+            den = self.den or self.cell
+            dx, dz = cell_center_(den)
+            if math.hypot(dx - self.x, dz - self.z) < 30:
+                world.thief_stash(self, floor)
+                self.rest = self.REST
+            else:
+                moving = self._run_to(floor, den, speed * 1.05)
+        elif world.back is not None and sees and self.rest == 0:  # a load worth taking
+            if self.state == "idle":
+                self._set("chase")
+                floor.emit("alert", (self.x, self.z))
+            if dist < self.REACH and self.cooldown == 0:
+                world.snatch(self)
+                self.cooldown = 60
+            else:
+                self._turn_toward(p.x, p.z, 10)
+                moving = self._run_to(floor, p.cell, speed)
+        elif sees and dist < self.WARY:  # nothing to take: keep clear of the blades
+            ax, az = self.x - p.x, self.z - p.z
+            d = math.hypot(ax, az) or 1.0
+            self._turn_toward(self.x + ax, self.z + az, 10)
+            nx, nz = move_circle(self.x, self.z, ax / d * speed * 0.8, az / d * speed * 0.8, self.RADIUS, floor.enemy_solid)
+            moving = (nx, nz) != (self.x, self.z)
+            self.x, self.z = nx, nz
+        elif self.t % self.idle_turn == 0:
+            self.yaw += self.rnd.choice((-90, 90))
+        if moving:
+            self.walk_phase += speed * 0.075
+        self.walk_amount += ((1.0 if moving else 0.0) - self.walk_amount) * 0.15
+        self.node.refresh()
+
+    def _run_to(self, floor, goal, speed):
+        self.path_timer -= 1
+        if self.path_timer <= 0 or not self.path:
+            self.path = find_path(floor.enemy_solid, self.cell, goal) or []
+            self.path_timer = 20
+        while self.path and self.path[0] == self.cell:
+            self.path.pop(0)
+        tx, tz = cell_center_(self.path[0] if self.path else goal)
+        dx, dz = tx - self.x, tz - self.z
+        d = math.hypot(dx, dz)
+        if d < 2:
+            return False
+        self._turn_toward(tx, tz, 12)
+        self.x, self.z = move_circle(self.x, self.z, dx / d * speed, dz / d * speed, self.RADIUS, floor.enemy_solid)
+        return True
+
+
+class Chief(Skeleton):
+    """The bandit chief: big and heavy. Now and then it lowers its head and charges straight at the party,
+    and does not look where it treads: cracked floor gives way under it, and it falls for good."""
+
+    KIND = "chief"
+    CHARGE_EVERY = 300  # frames between charges
+    WINDUP_CHARGE = 45
+    RUSH = 7.0  # units per frame
+    RUSH_FRAMES = 80
+
+    def __init__(self, x, z, yaw=0.0):
+        super().__init__(x, z, yaw)
+        self.node = ChiefNode(self)
+        self.charge_timer = self.CHARGE_EVERY // 2
+        self.rush = None  # (dx, dz) while charging
+        self.fell = False
+        self.told = False
+
+    @property
+    def center(self):
+        return Vec3(self.x, 60, self.z)
+
+    def update(self, floor, world):
+        if self.state == "dying" and self.fell:  # down into the dark
+            self.t += 1
+            if self.t >= 40:
+                self._set("dead")
+                self.fell = True
+            self.node.refresh()
+            return
+        if self.state == "charge":
+            self.t += 1
+            self.flash = max(0, self.flash - 1)
+            p = world.player
+            if self.t <= self.WINDUP_CHARGE:  # pawing the ground
+                self._turn_toward(p.x, p.z, 4)
+                if self.t == 1:
+                    floor.emit("alert", (self.x, self.z))
+                    if not self.told:
+                        self.told = True
+                        world.messages.add(tr_("The bandit chief lowers his head to charge!"))
+                if self.t == self.WINDUP_CHARGE:
+                    yr = math.radians(self.yaw)
+                    self.rush = (math.sin(yr), math.cos(yr))  # an enemy faces local +Z (see facing_yaw)
+                self.node.refresh()
+                return
+            dx, dz = self.rush
+            nx, nz = move_circle(self.x, self.z, dx * self.RUSH, dz * self.RUSH, self.RADIUS, floor.solid)
+            hit_wall = math.hypot(nx - self.x - dx * self.RUSH, nz - self.z - dz * self.RUSH) > 1
+            self.x, self.z = nx, nz
+            self.walk_phase += self.RUSH * 0.075
+            self.walk_amount = 1.0
+            ch = floor.d.char(*self.cell)
+            cx, cz = cell_center_(self.cell)
+            if ch in "%~O" and math.hypot(cx - self.x, cz - self.z) < 40:
+                world.chief_falls(self, floor)
+                self.node.refresh()
+                return
+            if math.hypot(p.x - self.x, p.z - self.z) < 55:
+                world.hit_party(self.rnd.randint(*self.DAMAGE) + 4, self)
+                self._end_charge(40)
+            elif hit_wall:
+                floor.emit("thud", (self.x, self.z))
+                self.stun = 70  # dazed against the wall
+                self._end_charge(30)
+            elif self.t >= self.WINDUP_CHARGE + self.RUSH_FRAMES:
+                self._end_charge(20)
+            self.node.refresh()
+            return
+        if self.state == "chase" and self.alive and not self.stun:
+            self.charge_timer -= 1
+            p = world.player
+            dist = math.hypot(p.x - self.x, p.z - self.z)
+            if (self.charge_timer <= 0 and 150 < dist < 650
+                    and line_of_sight(floor.solid, self.x, self.z, p.x, p.z)):
+                self._set("charge")
+                self.node.refresh()
+                return
+        super().update(floor, world)
+
+    def _end_charge(self, cooldown):
+        self.rush = None
+        self._set("chase")
+        self.cooldown = cooldown
+        self.charge_timer = self.CHARGE_EVERY
+
+
+def cell_center_(cell):
+    return (cell[0] + 0.5) * CELL, (cell[1] + 0.5) * CELL
+
+
+class ThiefNode(SkeletonNode):
+    """A hooded figure in a dark cloak; a sack on its back when it carries something off."""
+    CLOAK = EARTH_I[2]
+    CLOAK_DARK = EARTH_I[1]
+    SKIN = EARTH_I[5]
+    EYES = FIRE_I[5]
+    SCALE = 0.9
+
+    def refresh(self):
+        e = self.e
+        s, sy = (self.SCALE, self.SCALE) if not isinstance(self.SCALE, tuple) else self.SCALE
+        sink = 0.0
+        if getattr(e, "fell", False) and e.state in ("dying", "dead"):
+            sink = -min(1.0, e.t / 40) * 160 if e.state == "dying" else -400
+        self.transform = (_t(*self.jolted()) * _t(e.x, sink, e.z) * Mat4.from_euler(Vec3(0, e.yaw, 0))
+                          * Mat4.from_scale(Vec3(s, sy, s)))
+
+    def on_draw(self):
+        e = self.e
+        if e.state == "dead":
+            return
+        if e.flash > 0:
+            self.shaded(False)
+        cloak, dark = self._col(self.CLOAK), self._col(self.CLOAK_DARK)
+        w, ph = e.walk_amount, e.walk_phase
+        fold = _ease(e.t / 40) if e.state == "dying" and not getattr(e, "fell", False) else 0.0
+        lean = 25 * w + (15 if e.state == "charge" else 0) - 80 * fold
+        hip = 34 - 28 * fold
+        for side in (1, -1):
+            swing = math.sin(ph + (0 if side > 0 else math.pi)) * 35 * w
+            leg = _t(side * 5, hip, 0) * _swing(swing)
+            self.box(leg * _t(0, -15, 0), Vec3(5, 30, 5), dark)
+        body = _t(0, hip, 0) * _swing(lean)
+        self.box(body * _t(0, 14, 0), Vec3(22, 28, 14), cloak)
+        self.box(body * _t(0, 2, 0), Vec3(26, 6, 16), dark)  # the hem
+        head = body * _t(0, 34, 0)
+        self.box(head, Vec3(14, 14, 14), dark)  # the hood
+        self.box(head * _t(0, -1, 5), Vec3(9, 8, 5), self._col(self.SKIN))
+        self.shaded(False)
+        for side in (1, -1):
+            self.box(head * _t(side * 2.5, 0, 7.6), Vec3(2, 2, 1), self._col(self.EYES))
+        self.shaded(e.flash == 0)
+        for side in (1, -1):
+            a = -math.sin(ph + (0 if side > 0 else math.pi)) * 30 * w
+            arm = body * _t(side * 13, 24, 0) * _swing(a)
+            self.box(arm * _t(0, -11, 0), Vec3(5, 22, 5), cloak)
+        self.draw_extra(body)
+        if getattr(e, "load", None) is not None:  # the snatched load in a sack on its back
+            self.box(body * _t(0, 20, -14), Vec3(20, 24, 14), self._col(EARTH_I[4]))
+            self.box(body * _t(0, 33, -14), Vec3(8, 4, 8), self._col(EARTH_I[3]))
+        self.shaded(True)
+
+    def draw_extra(self, body):
+        pass
+
+
+class ChiefNode(ThiefNode):
+    CLOAK = FIRE_I[3]
+    CLOAK_DARK = EARTH_I[3]
+    SKIN = EARTH_I[5]
+    EYES = FIRE_I[5]
+    SCALE = (1.7, 1.2)  # broad rather than tall: the ceiling is a metre up
+
+    def draw_extra(self, body):
+        e = self.e
+        up = 60 if e.state == "attack" and e.t < e.WINDUP else 0
+        club = body * _t(13, 24, 0) * _swing(-30 - up)
+        self.box(club * _t(0, -18, 6), Vec3(5, 5, 26), self._col(EARTH_I[3]))
+        self.box(club * _t(0, -18, 20), Vec3(10, 10, 12), self._col(STONE_I[5]))
+        self.box(body * _t(0, 22, 0), Vec3(26, 4, 16), self._col(STONE_I[4]))  # an iron-studded belt
+
+
 def apply_tables():
     """Set each enemy kind's numbers from data/enemies.csv (again after a reload)."""
-    for cls in (Skeleton, Guardian, Moth, Lord):
+    for cls in (Skeleton, Guardian, Moth, Lord, Thief, Chief):
         r = ENEMIES[cls.KIND]
         cls.NAME = r["name"]
         cls.MAX_HP = r["max_hp"]

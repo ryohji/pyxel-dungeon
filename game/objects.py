@@ -464,8 +464,8 @@ class ItemNode(Node):
         if kind == "rock":
             b(_at(0, 5, 0), Vec3(16, 10, 13), STONE_I[5])
             b(_at(1, 10, -1, 30), Vec3(10, 5, 9), STONE_I[6])
-        elif kind == "key_iron":
-            c = STONE_I[6]
+        elif kind in ("key_iron", "chief_key"):
+            c = STONE_I[6] if kind == "key_iron" else FIRE_I[4]
             b(_at(4, 1.5, 0), Vec3(22, 3, 3), c)
             for dx, dz, sx, sz in ((-12, 0, 3, 11), (-4, 0, 3, 11), (-8, -4, 9, 3), (-8, 4, 9, 3)):
                 b(_at(dx, 1.5, dz), Vec3(sx, 3, sz), c)
@@ -500,6 +500,10 @@ class ItemNode(Node):
             b(_at(0, 2, 0, 25), Vec3(26, 3, 4), STONE_I[7])
             for dx in (-13, 13):
                 b(_at(dx * 0.9, 2.5, dx * 0.42, 25), Vec3(6, 5, 7), STONE_I[7])
+        elif kind == "purse":
+            b(_at(0, 5, 0), Vec3(13, 10, 11), EARTH_I[3])
+            b(_at(0, 11, 0), Vec3(6, 3, 6), EARTH_I[2])
+            b(_at(0, 12.5, 0), Vec3(9, 1.5, 2), FIRE_I[4])
         elif kind == "corpse_wax":
             b(_at(0, 4, 0, 15), Vec3(14, 8, 11), EARTH_I[6])
             b(_at(2, 8, 1, 15), Vec3(8, 3, 6), EARTH_I[7])

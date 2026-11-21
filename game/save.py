@@ -17,11 +17,12 @@ import time
 import pyxel
 
 from objects import Item, cell_center
-from tables import HABIT_TOP, REQUESTS, note_kind
+from tables import HABIT_TOP, RELICS, REQUESTS, note_kind
 from things import Thing
 
 VERSION = 1
-LAYOUT = 2  # the maps' order: 2 put the catacombs on floor 3 and moved the King's hall to floor 4
+LAYOUT = 3  # the maps' order: 2 put the catacombs on floor 3 (the King's hall to 4); 3 put the cliffs on 4-5 (the hall to 6)
+MOVES = {2: ("floor3", "floor4"), 3: ("floor4", "floor6")}  # layout -> (old name, new name) of the floor that moved
 MEMBER_KEYS = ("stats", "hp", "stamina", "mana", "level", "xp", "food", "water")
 
 
@@ -60,9 +61,9 @@ def delete(slot, where=None):
 
 def summary(data):
     """What a slot's save shows on the slot screen: deepest floor, coins, requests done, when saved."""
-    explored = data.get("explored", {})
-    if data.get("layout", 1) < 2 and "floor3" in explored:  # a save from before the catacombs
-        explored = {("floor4" if k == "floor3" else k): v for k, v in explored.items()}
+    explored = relaid(dict(data, floors=data.get("floors", {}), explored=data.get("explored", {}),
+                           shortcuts=data.get("shortcuts", []), relic_log=data.get("relic_log", []),
+                           journal=data.get("journal", [])))["explored"]
     floors = [int(name[5:]) for name, cells in explored.items() if cells and name[5:].isdigit()]
     return dict(floor=max(floors, default=0), coins=data.get("coins", 0),
                 done=sum(state == "done" for state in data.get("quests", {}).values()),
@@ -108,6 +109,7 @@ def dump(world):
             "switches": {cell_key(c): sw.on for c, sw in fl.switches.items()},
             "sconces": sorted(cell_key(fx.cell) for fx in fl.fixtures.values() if fx.kind == "sconce" and fx.lit),
             "burnt": sorted(cell_key(fx.cell) for fx in fl.fixtures.values() if fx.kind == "shelf" and fx.burnt),
+            "gave_way": sorted(cell_key(c) for c in fl.broken_floor),
             "placed": [[kind, x, y] for (x, y), kind in fl.d.items],  # the map's own items, as the map was then
             "broken": sorted(fl.broken | {e.slot for e in fl.enemies if not e.alive and getattr(e, "slot", None) is not None}),
         }
@@ -138,8 +140,7 @@ def restore(world, data):
     """Put a saved game into a fresh world (made with start="camp")."""
     if data.get("version") != VERSION:
         raise ValueError(f"save version {data.get('version')} is not {VERSION}")
-    if data.get("layout", 1) < 2:
-        data = moved_floor3(data)
+    data = relaid(data)
     for m, d in zip(world.party.members, data["party"]):
         for k in MEMBER_KEYS:
             setattr(m, k, d[k])
@@ -162,6 +163,8 @@ def restore(world, data):
         m.level = {s: min(lv, HABIT_TOP) for s, lv in m.level.items()}
     world.explored = {name: {cell_of_key(k) for k in cells} for name, cells in data["explored"].items()}
     world.floors.clear()
+    one_of_a_kind = {r["item"] for r in REQUESTS.values()} | set(RELICS)
+    world.had = (kinds_known(data) | set(data.get("store", {}))) & one_of_a_kind
     for name, saved in data["floors"].items():
         fl = world.get_floor(name)
         fl.broken = set(saved["broken"])
@@ -185,16 +188,31 @@ def restore(world, data):
                     fx.lit = cell_key(fx.cell) in saved["sconces"]
         for k in saved.get("burnt", []):
             fl.fixtures[cell_of_key(k)].burnt = True
+        for k in saved.get("gave_way", []):
+            fl.break_floor(cell_of_key(k))
     world.floor = world.get_floor("floor1")
     world.player.solid = world.floor.solid
     world.surface = True
     world.delve = dict(log=len(world.relic_log), coins=world.coins, opened=None)
 
 
+def relaid(data):
+    """A save from an older layout of the maps: rename the floors that moved since, in order."""
+    for layout in sorted(MOVES):
+        if data.get("layout", 1) < layout:
+            data = moved_floor(data, *MOVES[layout])
+    return data
+
+
 def moved_floor3(data):
     """A save from before the catacombs: what it called floor 3 (the King's hall) is floor 4 now."""
+    return moved_floor(data, "floor3", "floor4")
+
+
+def moved_floor(data, old, new):
+    """The floor once called old is called new now."""
     def rename(name):
-        return "floor4" if name == "floor3" else name
+        return new if name == old else name
     data = dict(data)
     data["floors"] = {rename(k): v for k, v in data["floors"].items()}
     data["explored"] = {rename(k): v for k, v in data["explored"].items()}

@@ -68,7 +68,7 @@ def calm():
 
 # 1. the floors in order: the catacombs under floor 2, the King's hall below them
 check(world.get_floor("floor2").d.below == "floor3" and world.get_floor("floor3").d.below == "floor4",
-      "floor 2 -> the catacombs (3) -> the King's hall (4)")
+      "floor 2 -> the catacombs (3) -> the cliffs (4)")
 world.descend("floor3")  # (the developer's way in; the gate is not open yet)
 tick(40)
 fl = world.floor
@@ -328,7 +328,7 @@ world.cast((1, "fire", "bolt"))
 tick(40)
 check(shelf.burnt, "a fire bolt at a shelf burns its books")
 
-# 12. saving: burning sconces, burnt shelves, a torch put out; and an older save's floor 3 is floor 4 now
+# 12. saving: burning sconces, burnt shelves, a torch put out; and older saves' King's hall is floor 6 now
 world.descend("floor3")
 tick(5)
 fixture((9, 1)).lit = True
@@ -346,12 +346,21 @@ check(any(fx.kind == "shelf" and fx.burnt for fx in f3.fixtures.values()), "a bu
 check(any(t.out for m in other.party.members for t in m.equip.values() if t is not None), "a torch put out stays out")
 old = json.loads(json.dumps(data))
 old.pop("layout")
-old["floors"] = {"floor3": old["floors"].pop("floor4", dict(items=[], doors={}, switches={}, broken=[]))}
+old["floors"] = {"floor3": old["floors"].pop("floor6", dict(items=[], doors={}, switches={}, broken=[]))}
 old["shortcuts"] = ["floor3"]
 old["relic_log"] = [["relic_heart", "bury", "floor3"]]
 older = World(atlas, W, H, NullSfx(), start="camp")
 save.restore(older, old)
-check(older.shortcuts == ["floor4"] and older.relic_log == [("relic_heart", "bury", "floor4")],
-      "an older save: its floor 3 (the King's hall) is floor 4 now")
+check(older.shortcuts == ["floor6"] and older.relic_log == [("relic_heart", "bury", "floor6")],
+      "a save from before the catacombs: its floor 3 (the King's hall) is floor 6 now")
+mid = json.loads(json.dumps(data))
+mid["layout"] = 2
+mid["floors"] = {"floor4": mid["floors"].pop("floor6", dict(items=[], doors={}, switches={}, broken=[]))}
+mid["shortcuts"] = ["floor4"]
+mid["relic_log"] = [["relic_heart", "bury", "floor4"]]
+middle = World(atlas, W, H, NullSfx(), start="camp")
+save.restore(middle, mid)
+check(middle.shortcuts == ["floor6"] and middle.relic_log == [("relic_heart", "bury", "floor6")],
+      "a save from before the cliffs: its floor 4 (the King's hall) is floor 6 now")
 
 print("all checks passed")

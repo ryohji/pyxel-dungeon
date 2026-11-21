@@ -8,10 +8,10 @@ import pyxel
 from pyxel.cube import Vec3
 
 from dungeon import CELL, SIDES, WALL_H, Dungeon
-from enemies import Guardian, Lord, Moth, Skeleton, line_of_sight
+from enemies import Chief, Guardian, Lord, Moth, Skeleton, Thief, line_of_sight
 from objects import (DOOR_LIFT, ITEM_RADIUS, Carving, Coffin, Door, Fountain, Item, Niche, Plate, RopeNode, Sconce, Shelf,
                      StairsNode, Switch, cell_center, cell_of, facing_yaw, open_sides)
-from camp import GATE_FLOOR, deliver, keep_found, locate, store_materials
+from camp import GATE_FLOOR, cash_purses, deliver, keep_found, locate, store_materials
 from party import SWORD_REACH, Party
 from player import RADIUS as PLAYER_RADIUS
 from player import Player, move_circle
@@ -30,8 +30,9 @@ THROW_SPEED = 7.5
 FALL_FRAMES = 18  # fade out and in when changing floors
 STAIRS_HOLD = 46  # frames of darkness while walking the stairs (the steps keep walking pace)
 WIPE_FRAMES = 90  # darkness after the party falls, before trying the floor again
-ENEMY_KINDS = {"skeleton": Skeleton, "guardian": Guardian, "moth": Moth, "lord": Lord}
+ENEMY_KINDS = {"skeleton": Skeleton, "guardian": Guardian, "moth": Moth, "lord": Lord, "thief": Thief, "chief": Chief}
 LORD_SLOT = 99  # the boss's mark in Floor.broken (guardians use their order in the map)
+BOSS_SLOT = LORD_SLOT
 ENEMY_PICK_RADIUS = 26.0
 TARGET_RANGE = 7 * CELL  # Tab reaches enemies this far away
 ACTIONS = {"item": "take", "switch": "pull", "door": "open / close", "enemy": "attack", "fountain": "drink",
@@ -74,6 +75,9 @@ class Floor:
             if fx.kind == "sconce":
                 fx.lit = fx.cell in d.sconces_lit
         self.heat = 0  # frames a torch has burned in the library
+        self.broken_floor = set()  # cracked cells that gave way (pits now)
+        if d.bridge is not None and any(fx.kind == "niche" and d.bridge in fx.contents for fx in self.fixtures.values()):
+            self._span()
         self.plates = {c: Plate(c) for c in d.cells_of("_")}
         for src, tgt, mode in d.links:
             source = self.switches.get(src) or self.plates.get(src)
@@ -112,6 +116,8 @@ class Floor:
         self.effects = []  # short-lived sights such as bursts
 
     def _add_enemy(self, enemy):
+        if hasattr(enemy, "den"):
+            enemy.den = self.d.den
         self.enemies.append(enemy)
         self.view.attach(enemy.node, enemy.cell)
 
@@ -144,8 +150,17 @@ class Floor:
 
     def respawn(self, restored, buried):
         """A new delve: the dead rise again, but a broken guardian stays broken."""
+        self.stash_loads()
         self.broken |= {e.slot for e in self.enemies if not e.alive and getattr(e, "slot", None) is not None}
         self._rise(restored, buried)
+
+    def stash_loads(self):
+        """What thieves still hold is left in their den (before the floor is saved or set out again)."""
+        for e in self.enemies:
+            if getattr(e, "load", None) is not None:
+                cell = self.landing(e.den or e.cell)
+                self.add_item(Item(e.load, *cell_center(cell)))
+                e.load = None
 
     def wake_guardian(self):
         """A restored relic wakes the next stone guardian on this floor, if any are left."""
@@ -209,7 +224,7 @@ class Floor:
     def enemy_solid(self, gx, gy):
         """Enemies also keep out of pits, stairwells and warding spells."""
         field = self.fields.get((gx, gy))
-        return (self.solid(gx, gy) or self.d.char(gx, gy) in "OXUH"
+        return (self.solid(gx, gy) or self.d.char(gx, gy) in "OXUH~%"
                 or (field is not None and field.blocks_enemies))
 
     def lit_sconces(self):
@@ -229,6 +244,32 @@ class Floor:
     def sealed(self):
         """The seal laid in this floor's niche: the coffins here sleep for good."""
         return any(fx.kind == "niche" and "relic_seal" in fx.contents for fx in self.fixtures.values())
+
+    def break_floor(self, cell):
+        """Cracked floor gives way for good: a pit from now on."""
+        self.broken_floor.add(cell)
+        self.d.set(*cell, "O")
+        self.view.rebuild(cell)
+
+    def _span(self):
+        for cell in list(self.d.cells_of("~")):
+            self.d.set(*cell, "=")
+            if hasattr(self, "view"):
+                self.view.rebuild(cell)
+
+    def raise_bridge(self):
+        """The relic laid in the niche: a stone bridge rises over the chasm. Returns True if it did."""
+        if not any(self.d.cells_of("~")):
+            return False
+        self._span()
+        return True
+
+    def landing(self, cell):
+        """Where something falling into this cell from above comes down: the cell, or the nearest open one."""
+        if not self.solid(*cell) and not self.d.is_hole(*cell):
+            return cell
+        open_ = [c for c in self.d.open_cells() if not self.solid(*c) and not self.d.is_hole(*c)]
+        return min(open_, key=lambda c: math.dist(c, cell)) if open_ else cell
 
     def blocks_sight(self, gx, gy):
         door = self.doors.get((gx, gy))
@@ -295,7 +336,7 @@ class Floor:
         it.y += it.vy
         if it.y > WALL_H - 12:
             it.y, it.vy = WALL_H - 12, -abs(it.vy) * 0.5
-        hole = self.d.char(*it.cell) in "OX"
+        hole = self.d.is_hole(*it.cell)
         if hole:
             if it.y < -WALL_H * 0.6:
                 return True
@@ -333,6 +374,7 @@ class Messages:
 class World:
     def __init__(self, atlas, w, h, sfx, peaceful=False, start="floor1"):
         """start: a floor's name, or "camp" to begin at the camp (the surface menu)."""
+        self.had = set()  # one-of-a-kind things (request items, relics) a restored save already had somewhere
         self.sfx = sfx
         self.peaceful = peaceful  # no enemies (for puzzle tests)
         self.party = Party()
@@ -388,8 +430,11 @@ class World:
 
     def get_floor(self, name):
         if name not in self.floors:
-            self.floors[name] = Floor(name, self.atlas, self.door_image, self.peaceful,
-                                      len(self.restored), self.buried)
+            fl = self.floors[name] = Floor(name, self.atlas, self.door_image, self.peaceful,
+                                           len(self.restored), self.buried)
+            for it in list(fl.items):  # a one-of-a-kind thing a saved game already has (it was moved to this floor later)
+                if it.kind in self.had:
+                    fl.remove_item(it)
         return self.floors[name]
 
     # ------------------------------------------------------------ the old kingdom
@@ -484,8 +529,11 @@ class World:
             lost = [it.thing.name for it in self.floor.items if it.thing.lost]
             if lost:
                 report.append(("bad", tr("Left where you fell: {things}. M shows the place.", things=tr(", ").join(lost))))
+        for fl in self.floors.values():
+            fl.stash_loads()
         for rid in list(self.quests):
             report += deliver(self, rid)
+        report += cash_purses(self)
         report += keep_found(self)
         for kind, how, where in self.relic_log[self.delve["log"]:]:
             if how == "bury":
@@ -503,8 +551,10 @@ class World:
         if self.back is not None and self.back.kind not in RELICS:
             report.append(("good", tr("On Arn's back: {name}", name=self.back.name)))
         if self.delve["opened"]:
-            report.append(("good", tr("The shaft from floor {n} is open: the camp can send you down it.",
-                                      n=self.delve["opened"][5:])))
+            name = self.delve["opened"]
+            line = ("The rope up the cliff on floor {n} is fixed: the camp can send you down it." if self.get_floor(name).d.rope
+                    else "The shaft from floor {n} is open: the camp can send you down it.")
+            report.append(("good", tr(line, n=name[5:])))
         gained = self.coins - self.delve["coins"]
         if gained > 0:
             report.append(("good", tr("Coins earned: {n}", n=gained)))
@@ -526,7 +576,7 @@ class World:
 
     # ------------------------------------------------------------ frame
     def update(self, mx, my, clicked, attack_key=False, tab=False, mouse_moved=False):
-        """One frame. attack_key: Space (act on the target); tab: pick the next target."""
+        """One frame. attack_key: Space (act on the target); tab: 1 picks the next target, -1 the one before."""
         if self.hitstop > 0:  # the action stands still for a moment after a blow; input waits
             self.hitstop -= 1
             self.flash = max(0, self.flash - 1)
@@ -562,7 +612,7 @@ class World:
             self._check_cell_events()
             self.hover = self.pick(mx, my)
             if tab:
-                self._next_target(self.mode == "keys")
+                self._next_target(tab if self.mode == "keys" else 0)
                 self.mode = "keys"
             elif self.mode == "keys":
                 self._next_target(False)
@@ -577,6 +627,9 @@ class World:
             self.floor.remove_item(it)
             below = self.get_floor(self.floor.d.below)
             it.y, it.vy = WALL_H * 0.9, 0.0
+            spot = below.landing(it.cell)
+            if spot != it.cell:
+                it.x, it.z = cell_center(spot)
             below.add_item(it)
         for name, pos, volume in self.floor.events:
             self.sfx.play(name, volume, math.hypot(pos[0] - p.x, pos[1] - p.z))
@@ -881,10 +934,50 @@ class World:
             self.messages.add(tr("The {name} falls apart.", name=enemy.called))
             if enemy.KIND == "lord":
                 self.messages.add(tr("The Lord of the Tombs falls. The catacombs grow quiet."))
+            if getattr(enemy, "load", None) is not None:
+                self.messages.add(tr("The thief drops {name}.", name=enemy.load.name))
+                self.floor.add_item(Item(enemy.load, enemy.x, enemy.z))
+                enemy.load = None
+            if enemy.KIND == "chief":
+                self.messages.add(tr("The bandit chief falls. His brass key clatters to the floor."))
+                self.floor.add_item(Item(Thing("chief_key"), enemy.x, enemy.z))
             if enemy.KIND == "skeleton" and self.rnd.random() < TUNE["bone_drop"]:
                 self.floor.add_item(Item(Thing("bone"), enemy.x + self.rnd.uniform(-10, 10), enemy.z + self.rnd.uniform(-10, 10)))
         if by is not None:
             self.award(by, skill, amount * TUNE["xp_hit"] + (TUNE["xp_kill"] if killed else 0))
+
+    def snatch(self, thief):
+        """A thief takes the load off Arn's back and runs."""
+        if self.back is None:
+            return
+        thief.load, self.back = self.back, None
+        self.sfx.play("lift")
+        self.shake = max(self.shake, 0.3)
+        self.messages.add(tr("A thief snatches {name} off Arn's back and runs!", name=thief.load.name))
+
+    def thief_stash(self, thief, floor):
+        """The thief reaches its den and drops what it took there."""
+        floor.add_item(Item(thief.load, thief.x, thief.z))
+        if floor is self.floor:
+            self.messages.add(tr("The thief has hidden {name} in its den.", name=thief.load.name))
+        thief.load = None
+
+    def chief_falls(self, chief, floor):
+        """The chief's charge takes it over cracked floor or the edge: it falls for good, and its key stays behind."""
+        cell = chief.cell
+        if floor.d.char(*cell) == "%":
+            floor.break_floor(cell)
+        floor.emit("collapse", (chief.x, chief.z))
+        chief.hp = 0
+        chief.fell = True
+        chief.rush = None
+        chief._set("dying")
+        dx, dz = (chief.x - self.player.x), (chief.z - self.player.z)
+        back = floor.landing(cell_of(chief.x - dx * 0.3, chief.z - dz * 0.3))
+        floor.add_item(Item(Thing("chief_key"), *cell_center(back)))
+        self.shake = 1.0
+        self.messages.add(tr("The floor gives way under the bandit chief! He falls into the dark below."))
+        self.messages.add(tr("His brass key is left on the edge."))
 
     def stop(self, frames):
         self.hitstop = max(self.hitstop, int(frames))
@@ -933,7 +1026,7 @@ class World:
             thing.lost = True
             item = Item(thing, p.x + self.rnd.uniform(-15, 15), p.z + self.rnd.uniform(-15, 15), yaw=self.rnd.uniform(0, 360))
             self.floor.add_item(item)
-            item.moving = self.floor.d.char(*item.cell) in "OX"
+            item.moving = self.floor.d.is_hole(*item.cell)
         self.back = self.hand = None
         self.swing = 0
         self.popups.clear()
@@ -965,7 +1058,12 @@ class World:
         ch = self.floor.d.char(*cell)
         cx, cz = cell_center(cell)
         near_center = math.hypot(p.x - cx, p.z - cz)
-        if ch == "O" and near_center < 36:
+        if ch == "%" and near_center < 40 and self.back is not None:
+            self.floor.break_floor(cell)
+            self.floor.emit("collapse", (cx, cz))
+            self.messages.add(tr("The cracked floor gives way under {name}!", name=self.back.name))
+            self._start_travel(self.floor.d.below, "You fall through a pit!", "fall")
+        elif self.floor.d.is_pit(*cell) and near_center < 36:
             self._start_travel(self.floor.d.below, "You fall through a pit!", "fall")
         elif ch == "X" and near_center < 30 and cell != self.arrived_on:
             self._start_travel(self.floor.d.below, "You go down the stairs.", "stairs_down")
@@ -1011,6 +1109,9 @@ class World:
             p.solid = self.floor.solid
             cx, cz = cell_center(p.cell)
             if how == "fall":
+                spot = self.floor.landing(p.cell)
+                if spot != p.cell:
+                    p.x, p.z = cell_center(spot)
                 self.sfx.play("land")
                 self.shake = 1.0
                 p.dip = 30.0  # knocked to the ground, then getting up
@@ -1083,7 +1184,7 @@ class World:
             p = hit.point
             item = Item(self.hand, p.x, p.z, yaw=random.uniform(0, 360))
             self.floor.add_item(item)
-            item.moving = self.floor.d.char(*item.cell) in "OX"  # dropped into a hole: let it fall
+            item.moving = self.floor.d.is_hole(*item.cell)  # dropped into a hole: let it fall
             if not item.moving:
                 self.sfx.play("thud", 0.35)
             self.messages.add(tr("You put down {name}.", name=item.name))
@@ -1154,11 +1255,15 @@ class World:
             fx.contents.append(relic.kind)
             self.messages.add(tr("You lay {name} in the niche.", name=relic.name))
             self.settle_relic(relic, "bury")
+            if relic.kind == self.floor.d.bridge and self.floor.raise_bridge():
+                self.floor.emit("collapse", cell_center(fx.cell))
+                self.shake = 1.0
+                self.messages.add(tr("Stone grinds on stone: a bridge rises across the chasm."))
 
     def _set_down(self, point):
         item = Item(self.back, point.x, point.z, yaw=self.player.yaw + 90)
         self.floor.add_item(item)
-        item.moving = self.floor.d.char(*item.cell) in "OX"
+        item.moving = self.floor.d.is_hole(*item.cell)
         self.sfx.play("thud", 0.6)
         self.messages.add(tr("You set down {name}.", name=self.back.name))
         self.back = None
@@ -1308,7 +1413,7 @@ class World:
         return out
 
     def _next_target(self, advance):
-        """Follow the chosen target; advance=True moves to the next one to the right."""
+        """Follow the chosen target; advance 1 moves to the next one to the right, -1 back to the left."""
         hits = self.key_targets()
         keys = [(h.kind, h.obj) for h in hits]
         if not hits:
@@ -1316,7 +1421,7 @@ class World:
             return
         if self.key_pick in keys:
             i = keys.index(self.key_pick)
-            i = (i + 1) % len(hits) if advance else i
+            i = (i + advance) % len(hits)
         else:  # nothing chosen yet, or it is gone: the one nearest the middle of the view
             i = min(range(len(hits)), key=lambda k: abs(hits[k].screen[0] - self.w / 2)
                     + abs(hits[k].screen[1] - self.h / 2) * 0.5 + (0 if hits[k].kind == "enemy" else 20))

@@ -9,7 +9,7 @@ from palette import BLACK, BLUE_I, EARTH_I, FIRE_I, MOSS_I, STONE_I
 RED_DARK = FIRE_I[1]
 
 TEX = 32
-TILES = ("wall", "floor", "ceiling", "wall_moss", "door", "shaft")
+TILES = ("wall", "floor", "ceiling", "wall_moss", "door", "shaft", "floor_cracked", "bridge")
 TILE_INDEX = {name: i for i, name in enumerate(TILES)}
 
 
@@ -58,6 +58,28 @@ def make_atlas():
         for _ in range(4):
             img.pset(ox + x + rnd.randrange(w), y + rnd.randrange(h), EARTH_I[3])
 
+    ox = TEX * TILE_INDEX["floor_cracked"]  # the floor's slabs, split by dark cracks
+    img.blt(ox, 0, img, TEX * TILE_INDEX["floor"], 0, TEX, TEX)
+    for x0, y0, steps in ((3, 4, 14), (16, 2, 12), (6, 18, 13), (20, 14, 12), (10, 9, 10)):
+        x, y = x0, y0
+        for _ in range(steps):
+            img.pset(ox + x, y, BLACK)
+            if rnd.random() < 0.5:
+                img.pset(ox + x + 1, y, EARTH_I[1])
+            x = min(TEX - 1, max(0, x + rnd.choice((-1, 0, 1, 1))))
+            y = min(TEX - 1, y + rnd.choice((0, 1, 1)))
+
+    ox = TEX * TILE_INDEX["bridge"]  # a span of fitted stone, darker at the edges over the drop
+    img.rect(ox, 0, TEX, TEX, STONE_I[2])
+    for y in range(0, TEX, 8):
+        off = 0 if y % 16 == 0 else 6
+        for x in range(-off, TEX, 12):
+            x0, x1 = max(3, x + 1), min(TEX - 3, x + 12)
+            if x1 > x0:
+                img.rect(ox + x0, y + 1, x1 - x0, 7, STONE_I[rnd.choice((4, 5))])
+    img.rect(ox, 0, 3, TEX, STONE_I[6])
+    img.rect(ox + TEX - 3, 0, 3, TEX, STONE_I[6])
+
     ox = TEX * TILE_INDEX["door"]
     img.rect(ox, 0, TEX, TEX, EARTH_I[2])
     for x in range(0, TEX, 8):  # vertical planks
@@ -80,7 +102,7 @@ ICON = 16
 ICONS = ("rock", "key_iron", "torch", "bread", "waterskin", "dagger", "sword", "buckler", "cap", "jerkin",
          "ring", "lantern", "note", "remains", "idol",
          "relic_shard", "relic_seal", "relic_tablet", "relic_chronicle", "relic_heart",
-         "spear", "maul", "bone", "drill_book", "corpse_wax", "wax_torch")
+         "spear", "maul", "bone", "drill_book", "corpse_wax", "wax_torch", "purse", "chief_key")
 
 
 def make_icons():
@@ -251,6 +273,19 @@ def make_icons():
     img.elli(o + 2, 6, 12, 8, E[6])
     img.elli(o + 4, 7, 7, 4, E[7])
     img.pset(o + 9, 9, E[4])
+
+    o = at("purse")
+    img.elli(o + 3, 5, 10, 9, E[3])
+    img.elli(o + 4, 6, 7, 6, E[4])
+    img.rect(o + 6, 3, 4, 3, E[2])
+    img.pset(o + 8, 9, FIRE_I[5])
+
+    o = at("chief_key")
+    img.circb(o + 4, 8, 3, FIRE_I[4])
+    img.rect(o + 7, 7, 8, 2, FIRE_I[4])
+    img.rect(o + 11, 9, 1, 3, FIRE_I[4])
+    img.rect(o + 13, 9, 1, 2, FIRE_I[4])
+    img.pset(o + 3, 6, FIRE_I[5])
 
     o = at("wax_torch")  # the flame is drawn on top while it burns
     img.line(o + 4, 14, o + 10, 6, E[3])

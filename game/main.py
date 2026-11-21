@@ -32,6 +32,7 @@ from enemies import Guardian
 from help import HINT, Help
 from ime import LatinInput
 from inventory import Inventory
+from keys import tab_step
 import lang
 from lang import tr
 from palette import BLACK, BLUE_I, EARTH_I, FIRE_I, MOSS_I, PALETTE, RED, STONE_I, WHITE
@@ -123,7 +124,7 @@ class App:
         mx, my, clicked = self.pointer()
         moved = self.last_mouse is not None and (mx, my) != self.last_mouse
         self.last_mouse = (mx, my)
-        tab, space = pyxel.btnp(pyxel.KEY_TAB), pyxel.btnp(pyxel.KEY_SPACE)
+        tab, space = tab_step(), pyxel.btnp(pyxel.KEY_SPACE)
         if self.reader.open:  # paused while reading
             self.reader.update(clicked)
             return
@@ -508,7 +509,8 @@ class App:
         pyxel.rect(ox - 2, oy - 2, d.w * s + 4, d.h * s + 4, BLACK)
         for gx, gy in w.explored.get(w.floor.name, ()):
             ch = d.char(gx, gy)
-            col = {"O": BLACK, "X": FIRE_I[2], "U": FIRE_I[2], "H": EARTH_I[6], "D": FIRE_I[1], "_": STONE_I[5]}.get(ch, STONE_I[3])
+            col = {"O": BLACK, "~": BLACK, "X": FIRE_I[2], "U": FIRE_I[2], "H": EARTH_I[6], "D": FIRE_I[1], "_": STONE_I[5],
+                   "%": EARTH_I[2], "=": STONE_I[5]}.get(ch, STONE_I[3])
             pyxel.rect(ox + gx * s, oy + gy * s, s, s, col)
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 if d.is_wall(gx + dx, gy + dy):

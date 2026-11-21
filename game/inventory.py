@@ -72,7 +72,7 @@ class Inventory:
             world.mode = "mouse"
         if tab:
             if world.mode == "keys":
-                self.sel = (self.sel + 1) % len(slots)
+                self.sel = (self.sel + tab) % len(slots)
             world.mode = "keys"
         chosen = self.chosen(world, slots, mx, my)
         if chosen is not None and (space or (clicked and chosen.contains(mx, my))):

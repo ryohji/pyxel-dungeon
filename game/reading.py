@@ -8,6 +8,8 @@ book, left/right or a click on either half turns the page, J or Esc closes.
 
 import pyxel
 
+from keys import tab_step
+
 import lang
 import records
 from lang import tr
@@ -65,8 +67,9 @@ class Journal:
         for k, b in zip((pyxel.KEY_1, pyxel.KEY_2, pyxel.KEY_3), names):
             if pyxel.btnp(k):
                 self._turn_to(world, b)
-        if pyxel.btnp(pyxel.KEY_TAB):
-            self._turn_to(world, names[(names.index(self.book) + 1) % len(names)])
+        step = tab_step()
+        if step:
+            self._turn_to(world, names[(names.index(self.book) + step) % len(names)])
             return
         if clicked and pyxel.mouse_y < TABS_Y + 12:  # a click on a book's tab
             for b, x0, x1 in self._tabs():

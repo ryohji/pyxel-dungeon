@@ -51,3 +51,4 @@ coffin_reach,3.5,cells: a coffin this near opens when the party has no light
 sconce_reach,3.2,cells: a coffin this near a burning sconce stays shut; the party this near one counts as lit
 library_warn_sec,12,seconds a torch can burn in the library before the pages start to crackle
 library_burn_sec,20,seconds until a shelf catches fire
+purse_coins,12,coins a thief's purse brings at the camp

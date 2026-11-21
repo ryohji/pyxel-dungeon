@@ -140,6 +140,12 @@ class DungeonView:
         return out
 
     # ------------------------------------------------------------ extras
+    def rebuild(self, cell):
+        """A cell changed shape (cracked floor gave way, a bridge rose): make its geometry again."""
+        node = self.nodes.get(cell)
+        if node is not None:
+            node.prim_ = self.dungeon.cell_primitive(*cell)
+
     def attach(self, node, cell):
         """Add a node that is shown and lit together with an open cell."""
         if node.parent is None:
