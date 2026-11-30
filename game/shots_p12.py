@@ -65,6 +65,13 @@ def charge(app):
     c.node.refresh()
 
 
+def punch(at):
+    def setup(app):
+        app.world.swing = at
+        app.world.swing_kind = "fist"
+    return setup
+
+
 def both(*fs):
     def setup(app):
         for f in fs:
@@ -93,6 +100,8 @@ SCENES = [
     ("chief", both(go("floor5", (21, 17), 90), put(Chief, (23, 17), 270)), 3),
     ("chief_up", both(go("floor5", (21, 17), 90, 25), put(Chief, (23, 17), 270)), 3),
     ("chief_charge", both(go("floor5", (21, 13), 90), put(Chief, (24, 13), 270), charge), 3),
+    ("fist", both(go("floor4", (5, 4), 90), punch(9)), 3),
+    ("fist_out", both(go("floor4", (5, 4), 90), punch(7)), 3),
     ("map4", both(go("floor4", (2, 2), 90), show_map("floor4")), 3),
     ("map5", both(go("floor5", (8, 18), 0), show_map("floor5")), 3),
 ]

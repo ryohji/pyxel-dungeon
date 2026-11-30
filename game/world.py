@@ -55,7 +55,7 @@ class Hit:
 
 
 class Floor:
-    def __init__(self, name, atlas, door_image, peaceful=False, restored=0, buried=()):
+    def __init__(self, name, atlas, door_image, peaceful=False, restored=0, buried=(), niches=None):
         """restored: how many relics went to the scholar; buried: (relic, floor name) laid in niches."""
         self.name = name
         self.peaceful = peaceful
@@ -71,7 +71,7 @@ class Floor:
             self.fixtures[c].text_ja = text
         for fx in self.fixtures.values():
             if fx.kind == "niche":
-                fx.contents = [kind for kind, where in buried if where == name]
+                fx.contents = [kind for kind, where in (buried if niches is None else niches) if where == name]
             if fx.kind == "sconce":
                 fx.lit = fx.cell in d.sconces_lit
         self.heat = 0  # frames a torch has burned in the library
@@ -375,6 +375,8 @@ class World:
     def __init__(self, atlas, w, h, sfx, peaceful=False, start="floor1"):
         """start: a floor's name, or "camp" to begin at the camp (the surface menu)."""
         self.had = set()  # one-of-a-kind things (request items, relics) a restored save already had somewhere
+        self.lent = {}  # relic kind -> where a settled relic is now: "out" (carried off), "vesk", or the floor of its niche
+        self.bridged = set()  # floors whose chasm a stone bridge spans
         self.sfx = sfx
         self.peaceful = peaceful  # no enemies (for puzzle tests)
         self.party = Party()
@@ -416,6 +418,7 @@ class World:
         self.last_step = 0
         self.rnd = random.Random()
         self.swing = 0  # frames left of the sword-swing overlay
+        self.swing_kind = "fist"  # what the overlay shows: the weapon's kind, or "fist"
         self.heavy = 0  # frames left of a heavy blow's overlay
         self.ticks = 0  # frames of play in the dungeon
         self.moths_told = False  # the player has been told moths cannot put out a Light ward
@@ -431,7 +434,9 @@ class World:
     def get_floor(self, name):
         if name not in self.floors:
             fl = self.floors[name] = Floor(name, self.atlas, self.door_image, self.peaceful,
-                                           len(self.restored), self.buried)
+                                           len(self.restored), self.buried, self.in_niches)
+            if name in self.bridged:
+                fl.raise_bridge()
             for it in list(fl.items):  # a one-of-a-kind thing a saved game already has (it was moved to this floor later)
                 if it.kind in self.had:
                     fl.remove_item(it)
@@ -445,6 +450,24 @@ class World:
     @property
     def buried(self):
         return [(k, where) for k, how, where in self.relic_log if how == "bury"]
+
+    @property
+    def in_niches(self):
+        """(relic, floor) for each relic lying in a niche now: the buried ones not taken out again,
+        and settled ones carried back down and laid in one."""
+        return ([(k, where) for k, where in self.buried if k not in self.lent]
+                + [(k, where) for k, where in self.lent.items() if where.startswith("floor")])
+
+    def lend(self, kind):
+        """Vesk lends a relic given to him: its power stays at the camp, and it goes on Arn's back."""
+        if self.back is not None:
+            return False
+        self.back = Thing(kind)
+        self.lent[kind] = "out"
+        self.screen = None
+        self.messages.add(tr('Vesk lends you {name}. "Its power stays here. Bring it back when you are done."',
+                             name=self.back.name))
+        return True
 
     def read(self, entry):
         """Show an entry (see records.py) to read now, and keep it in the journal."""
@@ -485,11 +508,15 @@ class World:
         self.heard[who] = len(self.relic_log)
         if not new and not self.pages:
             self.read(("talk", who, "intro"))
-        if who == "scholar" and any(self.carried(kind) for kind in RELICS):
+        if who == "scholar" and (any(self.carried(kind) for kind in RELICS) or self.lendable()):
             self.screen = "scholar"
 
     def carried(self, kind):
         return locate(self, kind) is not None
+
+    def lendable(self):
+        """The relics Vesk has and can lend: given to him, and not out again now."""
+        return [k for k in RELICS if (k in self.restored and k not in self.lent) or self.lent.get(k) == "vesk"]
 
     # ------------------------------------------------------------ the camp and the delve
     def descend(self, name=ENTRANCE):
@@ -539,7 +566,10 @@ class World:
             if how == "bury":
                 report.append(("relic", tr("{name}: laid to rest on floor {n}.", name=loc(RELICS[kind], "name"), n=where[5:])))
         for kind in RELICS:
-            if self.carried(kind):
+            if self.carried(kind) and kind in self.lent:
+                report.append(("relic", tr("{name}: brought back. Give it back to Vesk, or take it down again.",
+                                           name=loc(RELICS[kind], "name"))))
+            elif self.carried(kind):
                 report.append(("relic", tr("{name}: brought back. Give it to Vesk, or take it down to a niche.",
                                            name=loc(RELICS[kind], "name"))))
         report += store_materials(self)
@@ -855,11 +885,13 @@ class World:
         f.stamina = max(0.0, f.stamina - w["stamina"])
         f.busy(max(12, w["cooldown"] - (f.level["fighter"] - 1) * TUNE["swing_cooldown_per_level"]))
         self.swing = 12
+        self.swing_kind = w["kind"]
         self.sfx.play("swing")
         reach = w["reach"]
         if self.back is not None and w["with_load"] == 0:
             self.messages.add(tr("The spear is no use with a load on the back: Arn hits with his fist."))
             reach = FIST["reach"]
+            self.swing_kind = "fist"
         p = self.player
         if enemy is not None and enemy.alive and math.hypot(enemy.x - p.x, enemy.z - p.z) <= reach:
             self._hit(enemy, self._blow())
@@ -882,6 +914,7 @@ class World:
         f.stamina -= TUNE["tech_stamina"]
         f.busy(TUNE["tech_cooldown"])
         self.swing = 12
+        self.swing_kind = w["kind"]
         self.heavy = 12
         self.sfx.play("swing")
         self.shake = max(self.shake, 0.25)
@@ -946,14 +979,24 @@ class World:
         if by is not None:
             self.award(by, skill, amount * TUNE["xp_hit"] + (TUNE["xp_kill"] if killed else 0))
 
+    def snatchable(self):
+        """Whether a thief has something to take: the load on Arn's back, or anything in a pack."""
+        return self.back is not None or any(t is not None for m in self.party.members if m.up for t in m.pack)
+
     def snatch(self, thief):
-        """A thief takes the load off Arn's back and runs."""
-        if self.back is None:
-            return
-        thief.load, self.back = self.back, None
+        """A thief takes the load off Arn's back first; failing that, something from a pack, at random."""
+        if self.back is not None:
+            thief.load, self.back = self.back, None
+            self.messages.add(tr("A thief snatches {name} off Arn's back and runs!", name=thief.load.name))
+        else:
+            held = [(m, i) for m in self.party.members if m.up for i, t in enumerate(m.pack) if t is not None]
+            if not held:
+                return
+            m, i = self.rnd.choice(held)
+            thief.load, m.pack[i] = m.pack[i], None
+            self.messages.add(tr("A thief snatches {name} from {member}'s pack and runs!", name=thief.load.name, member=m.called))
         self.sfx.play("lift")
         self.shake = max(self.shake, 0.3)
-        self.messages.add(tr("A thief snatches {name} off Arn's back and runs!", name=thief.load.name))
 
     def thief_stash(self, thief, floor):
         """The thief reaches its den and drops what it took there."""
@@ -1246,7 +1289,16 @@ class World:
             if relic is None and self.back is not None and self.back.kind in RELICS:
                 relic = self.back
             if relic is None:
-                self.read(("line", "niche"))
+                if fx.contents and self.back is None:  # take a relic back out
+                    kind = fx.contents.pop()
+                    self.back = Thing(kind)
+                    self.lent[kind] = "out"
+                    self.sfx.play("lift")
+                    self.messages.add(tr("You take {name} back out of the niche. What was done stays done.", name=self.back.name))
+                elif fx.contents:
+                    self.messages.add(tr("Set down the load on your back first."))
+                else:
+                    self.read(("line", "niche"))
                 return
             if relic is self.hand:
                 self.hand = None
@@ -1254,8 +1306,13 @@ class World:
                 self.back = None
             fx.contents.append(relic.kind)
             self.messages.add(tr("You lay {name} in the niche.", name=relic.name))
-            self.settle_relic(relic, "bury")
+            if relic.kind in self.lent:  # settled already: laid here, it changes nothing more
+                self.lent[relic.kind] = self.floor.name
+                self.sfx.play("freeze")
+            else:
+                self.settle_relic(relic, "bury")
             if relic.kind == self.floor.d.bridge and self.floor.raise_bridge():
+                self.bridged.add(self.floor.name)
                 self.floor.emit("collapse", cell_center(fx.cell))
                 self.shake = 1.0
                 self.messages.add(tr("Stone grinds on stone: a bridge rises across the chasm."))

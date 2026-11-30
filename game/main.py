@@ -221,6 +221,7 @@ class App:
             self.frame_ms = self.frame_ms * 0.95 + (t0 - self.last_frame) * 1000 * 0.05
         self.last_frame = t0
         if self.slots is not None:
+            pyxel.mouse(True)
             self.slots.draw(pyxel.mouse_x, pyxel.mouse_y)
             return
         w = self.world
@@ -373,8 +374,7 @@ class App:
         s = w.swing
         if not s:
             return
-        t = w.party.fighter.equip["right"]
-        kind = t.kind if t is not None else "fist"
+        kind = w.swing_kind
         k = 1 - s / 12
         heavy = w.heavy > 0
         if kind == "spear":
@@ -385,6 +385,10 @@ class App:
             for lag, alpha in ((0.24, 0.25), (0.12, 0.5), (0.0, 1.0)):
                 if k - lag >= 0:
                     self._maul(math.radians(-150 + 80 * min(1, (k - lag) * 1.3) ** 2), alpha)
+        elif kind == "fist":
+            for lag, alpha in ((0.2, 0.35), (0.0, 1.0)):
+                if k - lag >= 0:
+                    self._fist(math.sin(math.pi * min(1, (k - lag) * 1.4)), alpha)
         else:
             sweep = 150 if heavy else 85
             for lag, alpha in ((0.24, 0.25), (0.12, 0.5), (0.0, 1.0)):
@@ -406,6 +410,25 @@ class App:
         pyxel.tri(tx - dy * 7, ty + dx * 7, tx + dy * 7, ty - dx * 7, hx, hy, STONE_I[6])
         if alpha == 1.0:
             pyxel.line(tx, ty, hx, hy, STONE_I[7])
+
+    def _fist(self, out, alpha):
+        """Arn's bare right fist punching from the lower right towards the middle; out runs 0 -> 1 -> 0."""
+        bx, by = W * 0.86 - out * 30, H + 30 - out * 30
+        fx, fy = W * 0.68 - out * 40, H * 0.86 - out * 60
+        dx, dy = fx - bx, fy - by
+        n = math.hypot(dx, dy)
+        nx, ny = -dy / n * 13, dx / n * 13
+        pyxel.dither(alpha)
+        pyxel.tri(bx + nx * 1.3, by + ny * 1.3, bx - nx * 1.3, by - ny * 1.3, fx + nx, fy + ny, EARTH_I[2])  # the sleeve
+        pyxel.tri(bx - nx * 1.3, by - ny * 1.3, fx - nx, fy - ny, fx + nx, fy + ny, EARTH_I[2])
+        r = 16 + out * 4
+        pyxel.circ(fx, fy, r, EARTH_I[4])  # the fist, knuckles forward
+        pyxel.circ(fx - r * 0.25, fy - r * 0.25, r * 0.7, EARTH_I[5])
+        if alpha == 1.0:
+            for i in range(4):  # the knuckles
+                a = math.radians(200 + i * 28)
+                pyxel.circ(fx + math.cos(a) * r * 0.7, fy + math.sin(a) * r * 0.7, 3, EARTH_I[6])
+            pyxel.line(fx - r * 0.2, fy + r * 0.1, fx + r * 0.6, fy + r * 0.5, EARTH_I[3])  # the thumb
 
     def _maul(self, a, alpha):
         """The maul falling from up high on the right."""

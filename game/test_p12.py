@@ -7,6 +7,7 @@ Run: python test_p12.py   (exits non-zero on failure)
 """
 
 import json
+import math
 
 import pyxel
 
@@ -129,27 +130,50 @@ check(world.floor.name == "floor6" and world.back is not None and world.back.kin
 check(not world.floor.solid(*p.cell), "down on open floor, not in the rock")
 world.back = None
 
-# 4. thieves: they keep clear of the blades, but go for a load, snatch it and run to their den
+# 4. thieves: they creep up from behind and take the load, or failing that something from a pack
 go("floor5")
 fl = world.floor
 fl.enemies.clear()
 thief = Thief(*cell_center((10, 5)), 90)
 fl._add_enemy(thief)
 check(thief.den == (27, 3), "the thief knows its den")
+packs = [list(m.pack) for m in party.members]
+for m in party.members:
+    m.pack = [None] * len(m.pack)
 place((7, 5), 90)
 start = abs(thief.x - p.x)
 tick(60)
-check(abs(thief.x - p.x) > start and thief.load is None, "with nothing on Arn's back, it keeps away")
-world.back = Thing("remains_brenn")
-place((5, 5), 90)
-thief.x, thief.z = cell_center((7, 5))
+check(abs(thief.x - p.x) > start and thief.load is None, "with nothing to take, it keeps away")
+party.mage.give(Thing("bread"))
+place((7, 5), 90)  # looking right at it
+thief.x, thief.z = cell_center((9, 5))
 party.mage.cooldown = 10 ** 6
+party.fighter.cooldown = 10 ** 6
 for _ in range(120):
+    tick()
+check(thief.load is None and math.hypot(thief.x - p.x, thief.z - p.z) > 100, "watched, it will not come close")
+p.yaw = 270  # Arn turns his back
+for _ in range(240):
+    tick()
+    if thief.load is not None:
+        break
+check(thief.load is not None and thief.load.kind == "bread" and said("from Mira's pack"),
+      "back turned: it slips in and takes something from a pack")
+fl.enemies.clear()
+for m, pk in zip(party.members, packs):
+    m.pack = pk
+world.back = Thing("remains_brenn")
+party.mage.give(Thing("bread"))
+thief = Thief(*cell_center((10, 5)), 90)
+fl._add_enemy(thief)
+place((5, 5), 270)
+thief.x, thief.z = cell_center((7, 5))
+for _ in range(240):
     tick()
     if thief.load is not None:
         break
 check(world.back is None and thief.load is not None and thief.load.kind == "remains_brenn" and said("snatches"),
-      "a load on the back: the thief snatches it")
+      "a load on the back goes first")
 for _ in range(1200):
     tick()
     if thief.load is None:
@@ -157,6 +181,7 @@ for _ in range(1200):
 check(thief.load is None and any(it.kind == "remains_brenn" and it.cell in ((27, 3), (26, 3), (27, 2), (27, 4), (26, 2), (26, 4), (28, 3))
                                  for it in fl.items), "and hides it in its den")
 world.back = Thing("idol")
+place((5, 5), 270)
 thief2 = Thief(*cell_center((7, 5)), 90)
 fl._add_enemy(thief2)
 for _ in range(120):
@@ -173,6 +198,7 @@ world.arrive_surface()
 world.report = None
 check(thief3.load is None and any(it.kind == "ring" for it in fl.items), "home again: what a thief still held is left in its den")
 party.mage.cooldown = 0
+party.fighter.cooldown = 0
 
 # 5. the bandit chief: its charge takes it over the cracks, and it falls for good; its key opens the hoard
 world.descend()
@@ -245,5 +271,55 @@ save.restore(again, old)
 check(any(it.kind == "remains_brenn" for it in again.floors["floor2"].items)
       and not any(it.kind == "remains_brenn" for it in again.get_floor("floor5").items),
       "an older save keeps Brenn where she was, with no second Brenn on floor 5")
+
+# 9. a relic given to Vesk can be borrowed back for the niche; the bridge stays; nothing is settled twice
+w9 = World(atlas, W, H, NullSfx(), start="camp")
+w9.relic_log.append(("relic_tablet", "restore", "floor1"))
+check(w9.lendable() == ["relic_tablet"], "Vesk has the tablet to lend")
+w9.talk("scholar")
+w9.pages.clear()
+c9 = CampScreen()
+c9.show("scholar")
+row = next(r for r in c9.rows(w9) if "Borrow" in r.label)
+row.action(w9)
+check(w9.back is not None and w9.back.kind == "relic_tablet" and w9.lent["relic_tablet"] == "out" and not w9.lendable(),
+      "borrowed: the tablet on Arn's back")
+w9.descend()
+for _ in range(40):
+    w9.update(W // 2, H // 2, False)
+devtools.warp(w9, "floor4")
+w9.travel = None
+f4 = w9.floor
+f4.enemies.clear()
+n_log = len(w9.relic_log)
+w9.player.x, w9.player.z = cell_center((1, 11))
+w9._use_fixture(type("H", (), {"obj": f4.fixtures[(0, 11)]})())
+check(len(w9.relic_log) == n_log and w9.lent["relic_tablet"] == "floor4" and all(f4.d.char(*c) == "=" for c in span),
+      "laid in the niche: the bridge rises, and the tablet is not settled again")
+w9._use_fixture(type("H", (), {"obj": f4.fixtures[(0, 11)]})())
+check(w9.back is not None and w9.back.kind == "relic_tablet" and not f4.fixtures[(0, 11)].contents,
+      "it can be taken back out of the niche")
+data9 = json.loads(json.dumps(save.dump(w9)))
+w9b = World(atlas, W, H, NullSfx(), start="camp")
+save.restore(w9b, data9)
+check(all(w9b.floors["floor4"].d.char(*c) == "=" for c in span) and w9b.lent == {"relic_tablet": "out"},
+      "the bridge stands after loading, with the tablet out of its niche")
+w9.back = None
+w9.party.fighter.give(Thing("relic_tablet"))
+from camp import restore
+restore(w9, "relic_tablet")
+check(len(w9.relic_log) == n_log and w9.lent["relic_tablet"] == "vesk" and w9.lendable() == ["relic_tablet"],
+      "given back to Vesk: nothing settled twice, and it can be lent again")
+
+# 10. a spear with a load on the back: Arn punches, and a fist is what is drawn
+w9.party.fighter.equip["right"] = Thing("spear")
+w9.party.fighter.cooldown = 0
+w9.back = Thing("idol")
+w9.attack(None)
+check(w9.swing_kind == "fist" and any("fist" in t for t, _ in w9.messages.visible()), "a load on the back: a fist")
+w9.back = None
+w9.party.fighter.cooldown = 0
+w9.attack(None)
+check(w9.swing_kind == "spear", "no load: the spear")
 
 print("all checks passed")

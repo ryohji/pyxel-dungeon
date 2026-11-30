@@ -131,6 +131,8 @@ def dump(world):
         "armory": world.armory,
         "store": world.store,
         "techniques": sorted(world.techniques),
+        "lent": world.lent,
+        "bridged": sorted(world.bridged),
         "explored": {name: sorted(cell_key(c) for c in cells) for name, cells in world.explored.items()},
         "floors": floors,
     }
@@ -159,6 +161,8 @@ def restore(world, data):
     world.armory = list(data.get("armory", ["spear"]))  # saves from before P10 had no rack
     world.techniques = set(data.get("techniques", []))
     world.store = dict(data.get("store", {}))
+    world.lent = dict(data.get("lent", {}))
+    world.bridged = set(data.get("bridged", []))
     for m in world.party.members:  # skills now stop at HABIT_TOP
         m.level = {s: min(lv, HABIT_TOP) for s, lv in m.level.items()}
     world.explored = {name: {cell_of_key(k) for k in cells} for name, cells in data["explored"].items()}

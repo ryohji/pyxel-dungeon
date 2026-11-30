@@ -127,6 +127,11 @@ def restore(world, kind):
         return False
     thing = found[0]
     found[1]()
+    if kind in world.lent:  # settled already: Vesk just keeps it again
+        world.lent[kind] = "vesk"
+        world.messages.add(tr("You give {name} back to Vesk.", name=thing.name))
+        world.screen = None
+        return True
     world.messages.add(tr("You give {name} to Vesk.", name=thing.name))
     world.settle_relic(thing, "restore")
     world.talk("scholar")
@@ -331,8 +336,18 @@ class CampScreen:
             for kind, relic in RELICS.items():
                 found = locate(world, kind)
                 if found is not None:
-                    out.append(Row(tr("Give {name}", name=loc(relic, "name")), tr("restore"), lambda w, k=kind: restore(w, k),
-                                   tr("Vesk will bring its power back. The dungeon will change at once.")))
+                    if kind in world.lent:
+                        out.append(Row(tr("Give back {name}", name=loc(relic, "name")), tr("return"), lambda w, k=kind: restore(w, k),
+                                       tr("It was settled already: nothing changes below.")))
+                    else:
+                        out.append(Row(tr("Give {name}", name=loc(relic, "name")), tr("restore"), lambda w, k=kind: restore(w, k),
+                                       tr("Vesk will bring its power back. The dungeon will change at once.")))
+            for kind in world.lendable():
+                out.append(Row(tr("Borrow {name}", name=loc(RELICS[kind], "name")), tr("borrow"),
+                               lambda w, k=kind: w.lend(k),
+                               tr("Its power stays here. Carried on Arn's back, to set where it is needed below.")
+                               if world.back is None else tr("Arn's back must be free to carry it."),
+                               enabled=world.back is None))
         out.append(Row(tr("Back") if self.kind == "down" else tr("Close"), "", lambda w: self.close()))
         return out
 

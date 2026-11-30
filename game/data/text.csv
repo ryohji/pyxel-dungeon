@@ -260,3 +260,16 @@ His brass key is left on the edge.,真鍮の鍵が縁に残っている。
 The bandit chief lowers his head to charge!,盗賊の頭が頭を低くして、突進の構えをとった！
 The thieves' purses hold {pay} coins.,盗人の財布に硬貨 {pay} 枚が入っていた。
 The rope up the cliff on floor {n} is fixed: the camp can send you down it.,{n} 階の断崖の縄を結わえた。野営地からそこへ下りられる。
+A thief snatches {name} from {member}'s pack and runs!,盗人が{member}の荷袋から{name}をひったくって逃げた！
+"Vesk lends you {name}. ""Its power stays here. Bring it back when you are done.""",ヴェスクが{name}を貸してくれた。「力はここに残る。用が済んだら返してくれ」
+You take {name} back out of the niche. What was done stays done.,壁龕から{name}を取り出した。一度なされたことは元に戻らない。
+Set down the load on your back first.,まず背中の荷を下ろす。
+"{name}: brought back. Give it back to Vesk, or take it down again.",{name}: 持ち帰った。ヴェスクに返すか、また持って下りる。
+You give {name} back to Vesk.,{name}をヴェスクに返した。
+Give back {name},{name}を返す
+return,返す
+It was settled already: nothing changes below.,行き先はもう決まっている。地下は何も変わらない。
+Borrow {name},{name}を借りる
+borrow,借りる
+"Its power stays here. Carried on Arn's back, to set where it is needed below.",力はここに残る。アルンが背負い、地下の要る所へ据える。
+Arn's back must be free to carry it.,背負うには、アルンの背を空けておく。

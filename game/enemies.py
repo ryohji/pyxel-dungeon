@@ -632,12 +632,15 @@ class LordNode(SkeletonNode):
 
 # ---------------------------------------------------------------- thieves
 class Thief(Skeleton):
-    """A cave thief: no fighter. It keeps clear of the party, but goes for a load on Arn's back,
-    snatches it and runs to its den (@den). Struck down, it drops what it carried."""
+    """A cave thief: no fighter. It creeps up from behind: when Arn looks its way it slips aside,
+    out of reach, and circles round. Close behind, it snatches the load off Arn's back, or failing
+    that something from a pack, and runs to its den (@den). Struck down, it drops what it carried."""
 
     KIND = "thief"
     REST = 600  # frames it lies low at the den after a snatch
     WARY = 320  # with nothing worth taking, it keeps this far off
+    CLOSE = 140  # watched this close, it backs off
+    WATCHED = 0.45  # how square in Arn's view it must be to count as seen (cosine)
 
     def __init__(self, x, z, yaw=0.0):
         super().__init__(x, z, yaw)
@@ -645,6 +648,7 @@ class Thief(Skeleton):
         self.load = None  # what it snatched
         self.den = None  # the cell it runs to (set by the floor)
         self.rest = 0
+        self.side = 1  # which way it circles round when watched
 
     def update(self, floor, world):
         if self.state in ("dying", "dead") or self.stun > 0:
@@ -672,16 +676,32 @@ class Thief(Skeleton):
                 self.rest = self.REST
             else:
                 moving = self._run_to(floor, den, speed * 1.05)
-        elif world.back is not None and sees and self.rest == 0:  # a load worth taking
+        elif world.snatchable() and sees and self.rest == 0:  # something worth taking: creep up from behind
             if self.state == "idle":
                 self._set("chase")
-                floor.emit("alert", (self.x, self.z))
-            if dist < self.REACH and self.cooldown == 0:
+            yr = math.radians(p.yaw)
+            fx, fz = math.sin(yr), -math.cos(yr)
+            watched = (self.x - p.x) * fx + (self.z - p.z) * fz > dist * self.WATCHED
+            if not watched and dist < self.REACH and self.cooldown == 0:
                 world.snatch(self)
                 self.cooldown = 60
-            else:
+            elif watched:  # seen: slip aside, out of the light, round towards the back
+                ax, az = (self.x - p.x) / (dist or 1.0), (self.z - p.z) / (dist or 1.0)
+                away = 0.8 if dist < self.CLOSE else (-0.2 if dist > self.WARY else 0.0)
+                mx, mz = ax * away - az * self.side, az * away + ax * self.side
+                m = math.hypot(mx, mz) or 1.0
+                nx, nz = move_circle(self.x, self.z, mx / m * speed * 0.9, mz / m * speed * 0.9, self.RADIUS, floor.enemy_solid)
+                if (nx, nz) == (self.x, self.z):
+                    self.side = -self.side  # a wall: go round the other way
+                moving = (nx, nz) != (self.x, self.z)
+                self.x, self.z = nx, nz
                 self._turn_toward(p.x, p.z, 10)
-                moving = self._run_to(floor, p.cell, speed)
+            else:  # unseen: in close, behind Arn
+                behind = cell_of(p.x - fx * 40, p.z - fz * 40)
+                goal = behind if not floor.enemy_solid(*behind) else p.cell
+                moving = self._run_to(floor, goal, speed * (1.0 if dist > self.CLOSE else 0.7))
+                if dist < self.CLOSE * 1.5:
+                    self._turn_toward(p.x, p.z, 10)
         elif sees and dist < self.WARY:  # nothing to take: keep clear of the blades
             ax, az = self.x - p.x, self.z - p.z
             d = math.hypot(ax, az) or 1.0
