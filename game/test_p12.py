@@ -311,15 +311,12 @@ restore(w9, "relic_tablet")
 check(len(w9.relic_log) == n_log and w9.lent["relic_tablet"] == "vesk" and w9.lendable() == ["relic_tablet"],
       "given back to Vesk: nothing settled twice, and it can be lent again")
 
-# 10. a spear with a load on the back: Arn punches, and a fist is what is drawn
+# 10. a spear with a load on the back: still the spear, and that is what is drawn
 w9.party.fighter.equip["right"] = Thing("spear")
 w9.party.fighter.cooldown = 0
 w9.back = Thing("idol")
 w9.attack(None)
-check(w9.swing_kind == "fist" and any("fist" in t for t, _ in w9.messages.visible()), "a load on the back: a fist")
+check(w9.swing_kind == "spear", "a load on the back: still the spear")
 w9.back = None
-w9.party.fighter.cooldown = 0
-w9.attack(None)
-check(w9.swing_kind == "spear", "no load: the spear")
 
 print("all checks passed")

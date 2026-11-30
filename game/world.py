@@ -39,7 +39,7 @@ ACTIONS = {"item": "take", "switch": "pull", "door": "open / close", "enemy": "a
            "carving": "read", "niche": "look", "sconce": "light", "coffin": "look", "shelf": "read"}
 FIXTURES = {"F": Fountain, "K": Carving, "N": Niche, "L": Sconce, "C": Coffin, "B": Shelf}
 ENTRANCE = "floor1"  # the floor the camp's stairs lead down to
-FIST = dict(kind="fist", reach=SWORD_REACH, cooldown=36, stamina=5, stone=1.0, with_load=0.5, load_speed=1.0,
+FIST = dict(kind="fist", reach=SWORD_REACH, cooldown=36, stamina=5, stone=1.0, with_load=0.5, load_speed=1.0, load_cooldown=1.0,
             tech="sweep", tech_mult=1.0)
 STONE_KINDS = {"guardian"}  # enemies a maul breaks twice as hard
 SURFACE = "camp"  # where the stairs up from the entrance, and the shafts, come out
@@ -861,13 +861,15 @@ class World:
         f = self.party.fighter
         w = self.weapon()
         weapon = f.equip["right"]
-        if weapon is not None and weapon.row["damage_max"] > 0 and not (self.back is not None and w["with_load"] == 0):
+        if weapon is not None and weapon.row["damage_max"] > 0:
             lo, hi = weapon.row["damage_min"], weapon.row["damage_max"]
         else:
             lo, hi = TUNE["fist_min"], TUNE["fist_max"]
         amount = self.rnd.randint(lo, hi) + f.bonus("str", "str_per_damage", "fighter") + self.party.ward("fire")
-        if f.tired or (self.back is not None and w["with_load"] > 0):
+        if f.tired:
             amount = max(1, amount // 2)
+        if self.back is not None:
+            amount = max(1, round(amount * w["with_load"]))
         return amount
 
     def _hit(self, enemy, amount):
@@ -883,15 +885,14 @@ class World:
             return
         w = self.weapon()
         f.stamina = max(0.0, f.stamina - w["stamina"])
-        f.busy(max(12, w["cooldown"] - (f.level["fighter"] - 1) * TUNE["swing_cooldown_per_level"]))
+        cooldown = max(12, w["cooldown"] - (f.level["fighter"] - 1) * TUNE["swing_cooldown_per_level"])
+        if self.back is not None:
+            cooldown = round(cooldown * w["load_cooldown"])  # the spear is unwieldy with a load on the back
+        f.busy(cooldown)
         self.swing = 12
         self.swing_kind = w["kind"]
         self.sfx.play("swing")
         reach = w["reach"]
-        if self.back is not None and w["with_load"] == 0:
-            self.messages.add(tr("The spear is no use with a load on the back: Arn hits with his fist."))
-            reach = FIST["reach"]
-            self.swing_kind = "fist"
         p = self.player
         if enemy is not None and enemy.alive and math.hypot(enemy.x - p.x, enemy.z - p.z) <= reach:
             self._hit(enemy, self._blow())

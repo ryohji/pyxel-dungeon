@@ -70,7 +70,7 @@ row("a spear").action(world)
 check(arn.equip["right"].kind == "spear" and world.armory == ["sword"], "took the spear; the sword went back on the rack")
 check(world.weapon()["reach"] > WEAPONS["sword"]["reach"], "the spear reaches further")
 
-# 3. in the dungeon: the spear's reach, and no use with a load on the back
+# 3. in the dungeon: the spear's reach, and slower still with a load on the back
 world.descend()
 for _ in range(40):
     world.update(W // 2, H // 2, False)
@@ -82,11 +82,13 @@ ready()
 world.attack(e)
 check(e.hp < 99, "the spear hits at 170")
 check(arn.cooldown >= WEAPONS["spear"]["cooldown"] - 4 * TUNE["swing_cooldown_per_level"], "and it is slow")
+unloaded = arn.cooldown
 world.back = Thing("idol")
 e.hp = 99
 ready()
 world.attack(e)
-check(e.hp == 99 and any("spear is no use" in t for t, _ in world.messages.visible()), "with a load, the spear does not reach")
+check(e.hp < 99 and arn.cooldown == round(unloaded * WEAPONS["spear"]["load_cooldown"]) > unloaded,
+      "with a load, the spear still reaches 170, but is slower still")
 world.back = None
 
 # 4. the heavy blow: not before the book is brought back
